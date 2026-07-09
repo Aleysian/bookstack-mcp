@@ -141,6 +141,7 @@ export interface ListResponse<T> {
 
 export class BookStackClient {
   private client: AxiosInstance;
+  private authToken: string;
   private enableWrite: boolean;
   private baseUrl: string;
   private bookSlugCache: Map<number, string> = new Map();
@@ -148,6 +149,7 @@ export class BookStackClient {
   constructor(config: BookStackConfig) {
     this.enableWrite = config.enableWrite || false;
     this.baseUrl = config.baseUrl;
+    this.authToken = `Token ${config.tokenId}:${config.tokenSecret}`;
     this.client = axios.create({
       baseURL: `${config.baseUrl}/api`,
       headers: {
@@ -969,6 +971,64 @@ export class BookStackClient {
     this.applyFilters(params, options?.filter);
 
     const response = await this.client.get('/users', { params });
+    return response.data;
+  }
+
+  // Image Gallery
+  async createImage(data: {
+    uploaded_to: number;
+    name: string;
+    filename: string;
+    bytes: Buffer;
+    mime: string;
+  }): Promise<any> {
+    if (!this.enableWrite) {
+      throw new Error('Write operations are disabled. Set BOOKSTACK_ENABLE_WRITE=true to enable.');
+    }
+    // Use native fetch instead of axios for multipart uploads. Axios sets a default
+    // Content-Type: application/json header which clobbers the multipart/form-data
+    // boundary, causing BookStack to return 422 on every image upload request.
+    const form = new FormData();
+    form.append('name', data.name);
+    form.append('type', 'gallery');
+    form.append('uploaded_to', String(data.uploaded_to));
+    form.append('image', new Blob([new Uint8Array(data.bytes)], { type: data.mime }), data.filename);
+
+    const res = await fetch(`${this.baseUrl}/api/image-gallery`, {
+      method: 'POST',
+      headers: { 'Authorization': this.authToken },
+      body: form
+    });
+    if (!res.ok) {
+      const body = await res.text();
+      throw new Error(`BookStack image upload failed: ${res.status} ${body.slice(0, 500)}`);
+    }
+    return await res.json();
+  }
+
+  async listImages(options?: {
+    uploadedTo?: number;
+    offset?: number;
+    count?: number;
+    sort?: string;
+  }): Promise<any> {
+    const params: any = {
+      offset: options?.offset || 0,
+      count: Math.min(options?.count || 50, 500)
+    };
+    if (options?.uploadedTo)
+      params['filter[uploaded_to]'] = options.uploadedTo;
+    if (options?.sort) params.sort = options.sort;
+
+    const response = await this.client.get('/image-gallery', { params });
+    return response.data;
+  }
+
+  async deleteImage(id: number): Promise<any> {
+    if (!this.enableWrite) {
+      throw new Error('Write operations are disabled. Set BOOKSTACK_ENABLE_WRITE=true to enable.');
+    }
+    const response = await this.client.delete(`/image-gallery/${id}`);
     return response.data;
   }
 }

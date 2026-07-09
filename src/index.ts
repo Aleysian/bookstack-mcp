@@ -3,8 +3,9 @@
 import { createServer as createHttpServer, IncomingMessage, ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
+import { dirname, join, basename, extname } from "node:path";
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -616,6 +617,30 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
     }
   );
 
+  readTool(
+    "list_images",
+    {
+      description: "List images in the BookStack gallery, optionally filtered by page.",
+      inputSchema: {
+        uploaded_to: z.coerce.number().optional().describe("Filter images by page ID"),
+        offset: z.coerce.number().default(0),
+        count: z.coerce.number().max(500).default(50),
+        sort: z.string().optional()
+      }
+    },
+    async (args) => {
+      const images = await client.listImages({
+        uploadedTo: args.uploaded_to,
+        offset: args.offset,
+        count: args.count,
+        sort: args.sort
+      });
+      return {
+        content: [{ type: "text", text: JSON.stringify(images) }]
+      };
+    }
+  );
+
   // Register write tools if enabled
   if (config.enableWrite) {
     writeTool(
@@ -990,6 +1015,83 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
       },
       async (args) => {
         const result = await client.destroyFromRecycleBin(args.deletion_id);
+        return {
+          content: [{ type: "text", text: JSON.stringify(result) }]
+        };
+      }
+    );
+
+    const MIME_MAP: Record<string, string> = {
+      ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+      ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml"
+    };
+
+    writeTool(
+      "create_image",
+      {
+        description: "Upload an image to the BookStack image gallery from a local file path or a URL. " +
+          "Returns the hosted image URL plus ready-to-insert HTML and Markdown. " +
+          "Use this instead of base64 data URIs in page content. " +
+          "Exactly one of file_path or url must be provided.",
+        inputSchema: {
+          file_path: z.string().optional().describe("Absolute path to an image file readable by this MCP server process"),
+          url: z.string().optional().describe("HTTP(S) URL of an image to fetch and upload"),
+          name: z.string().optional().describe("Display name in the image gallery (defaults to the file name)"),
+          uploaded_to: z.coerce.number().min(1).describe("Page ID this image belongs to (BookStack requires a page association)")
+        }
+      },
+      async (args) => {
+        if (!args.file_path === !args.url) {
+          throw new Error("Provide exactly one of file_path or url");
+        }
+        let bytes: Buffer;
+        let filename: string;
+        if (args.file_path) {
+          bytes = Buffer.from(await readFile(args.file_path));
+          filename = basename(args.file_path);
+        } else {
+          const res = await fetch(args.url!);
+          if (!res.ok) throw new Error(`Fetch failed: ${res.status} ${res.statusText}`);
+          bytes = Buffer.from(await res.arrayBuffer());
+          filename = basename(new URL(args.url!).pathname) || "image.png";
+        }
+        if (bytes.length > 50 * 1024 * 1024) throw new Error("Image exceeds 50 MB");
+        const ext = extname(filename).toLowerCase();
+        const mime = MIME_MAP[ext] ?? "application/octet-stream";
+        const displayName = args.name ?? filename;
+        const img = await client.createImage({
+          uploaded_to: args.uploaded_to,
+          name: displayName,
+          filename,
+          bytes,
+          mime
+        });
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              id: img.id,
+              name: img.name,
+              url: img.url,
+              html: `<img src="${img.url}" alt="${displayName.replace(/"/g, "&quot;")}">`,
+              markdown: `![${displayName}](${img.url})`,
+              thumbs: img.thumbs
+            })
+          }]
+        };
+      }
+    );
+
+    writeTool(
+      "delete_image",
+      {
+        description: "Delete an image from the BookStack gallery.",
+        inputSchema: {
+          id: z.coerce.number().min(1)
+        }
+      },
+      async (args) => {
+        const result = await client.deleteImage(args.id);
         return {
           content: [{ type: "text", text: JSON.stringify(result) }]
         };

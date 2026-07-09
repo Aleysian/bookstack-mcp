@@ -265,7 +265,11 @@ export class BookStackClient {
     return {
       ...pageMeta,
       url,
-      word_count: page.text ? page.text.split(' ').length : 0,
+      word_count: page.text
+        ? page.text.split(/\s+/).filter(Boolean).length
+        : fullContent
+          ? fullContent.split(/\s+/).filter(Boolean).length
+          : 0,
       content_format: format,
       content_total_chars: totalChars,
       content_offset: offset,

@@ -3,8 +3,9 @@
 import { createServer as createHttpServer, IncomingMessage, ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
+import { dirname, join, basename, extname } from "node:path";
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -616,6 +617,30 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
     }
   );
 
+  readTool(
+    "list_images",
+    {
+      description: "List images in the BookStack gallery, optionally filtered by page.",
+      inputSchema: {
+        uploaded_to: z.coerce.number().optional().describe("Filter images by page ID"),
+        offset: z.coerce.number().default(0),
+        count: z.coerce.number().max(500).default(50),
+        sort: z.string().optional()
+      }
+    },
+    async (args) => {
+      const images = await client.listImages({
+        uploadedTo: args.uploaded_to,
+        offset: args.offset,
+        count: args.count,
+        sort: args.sort
+      });
+      return {
+        content: [{ type: "text", text: JSON.stringify(images) }]
+      };
+    }
+  );
+
   // Register write tools if enabled
   if (config.enableWrite) {
     writeTool(
@@ -699,14 +724,15 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
     writeTool(
       "update_page",
       {
-        description: "Update an existing page. Pass book_id (and optionally chapter_id) to move the page to a different location.",
+        description: "Update an existing page. Pass book_id (and optionally chapter_id) to move the page. Use priority to control sort order within a book or chapter (lower numbers appear earlier).",
         inputSchema: {
           id: z.coerce.number().min(1),
           name: z.string().optional().describe("Optional: New page name"),
           html: z.string().optional().describe("Optional: New HTML content"),
           markdown: z.string().optional().describe("Optional: New Markdown content"),
           book_id: z.coerce.number().min(1).optional().describe("Optional: Move page to this book"),
-          chapter_id: z.coerce.number().optional().describe("Optional: Move page into this chapter (must belong to the target book; pass 0 to move out of any chapter)")
+          chapter_id: z.coerce.number().optional().describe("Optional: Move page into this chapter (must belong to the target book; pass 0 to move out of any chapter)"),
+          priority: z.coerce.number().min(0).optional().describe("Optional: Sort order within the book/chapter (lower = earlier)")
         }
       },
       async (args) => {
@@ -715,10 +741,41 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
           html: args.html,
           markdown: args.markdown,
           book_id: args.book_id,
-          chapter_id: args.chapter_id
+          chapter_id: args.chapter_id,
+          priority: args.priority
         });
         return {
           content: [{ type: "text", text: JSON.stringify(page) }]
+        };
+      }
+    );
+
+    writeTool(
+      "update_chapter",
+      {
+        description: "Update an existing chapter. Supports renaming, reordering via priority, and moving to a different book.",
+        inputSchema: {
+          id: z.coerce.number().min(1).describe("Chapter ID to update"),
+          name: z.string().optional().describe("Optional: New chapter name"),
+          description: z.string().max(1900).optional().describe("Optional: New description (plain text, max 1900 chars)"),
+          priority: z.coerce.number().min(0).optional().describe("Optional: Sort order within the book (lower = earlier)"),
+          book_id: z.coerce.number().min(1).optional().describe("Optional: Move chapter to this book"),
+          tags: z.array(z.object({
+            name: z.string(),
+            value: z.string()
+          }).strict()).optional().describe("Optional: Tags for the chapter")
+        }
+      },
+      async (args) => {
+        const chapter = await client.updateChapter(args.id, {
+          name: args.name,
+          description: args.description,
+          priority: args.priority,
+          book_id: args.book_id,
+          tags: args.tags as any
+        });
+        return {
+          content: [{ type: "text", text: JSON.stringify(chapter) }]
         };
       }
     );
@@ -990,6 +1047,83 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
       },
       async (args) => {
         const result = await client.destroyFromRecycleBin(args.deletion_id);
+        return {
+          content: [{ type: "text", text: JSON.stringify(result) }]
+        };
+      }
+    );
+
+    const MIME_MAP: Record<string, string> = {
+      ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+      ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml"
+    };
+
+    writeTool(
+      "create_image",
+      {
+        description: "Upload an image to the BookStack image gallery from a local file path or a URL. " +
+          "Returns the hosted image URL plus ready-to-insert HTML and Markdown. " +
+          "Use this instead of base64 data URIs in page content. " +
+          "Exactly one of file_path or url must be provided.",
+        inputSchema: {
+          file_path: z.string().optional().describe("Absolute path to an image file readable by this MCP server process"),
+          url: z.string().optional().describe("HTTP(S) URL of an image to fetch and upload"),
+          name: z.string().optional().describe("Display name in the image gallery (defaults to the file name)"),
+          uploaded_to: z.coerce.number().min(1).describe("Page ID this image belongs to (BookStack requires a page association)")
+        }
+      },
+      async (args) => {
+        if (!args.file_path === !args.url) {
+          throw new Error("Provide exactly one of file_path or url");
+        }
+        let bytes: Buffer;
+        let filename: string;
+        if (args.file_path) {
+          bytes = Buffer.from(await readFile(args.file_path));
+          filename = basename(args.file_path);
+        } else {
+          const res = await fetch(args.url!);
+          if (!res.ok) throw new Error(`Fetch failed: ${res.status} ${res.statusText}`);
+          bytes = Buffer.from(await res.arrayBuffer());
+          filename = basename(new URL(args.url!).pathname) || "image.png";
+        }
+        if (bytes.length > 50 * 1024 * 1024) throw new Error("Image exceeds 50 MB");
+        const ext = extname(filename).toLowerCase();
+        const mime = MIME_MAP[ext] ?? "application/octet-stream";
+        const displayName = args.name ?? filename;
+        const img = await client.createImage({
+          uploaded_to: args.uploaded_to,
+          name: displayName,
+          filename,
+          bytes,
+          mime
+        });
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              id: img.id,
+              name: img.name,
+              url: img.url,
+              html: `<img src="${img.url}" alt="${displayName.replace(/"/g, "&quot;")}">`,
+              markdown: `![${displayName}](${img.url})`,
+              thumbs: img.thumbs
+            })
+          }]
+        };
+      }
+    );
+
+    writeTool(
+      "delete_image",
+      {
+        description: "Delete an image from the BookStack gallery.",
+        inputSchema: {
+          id: z.coerce.number().min(1)
+        }
+      },
+      async (args) => {
+        const result = await client.deleteImage(args.id);
         return {
           content: [{ type: "text", text: JSON.stringify(result) }]
         };

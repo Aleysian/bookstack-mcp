@@ -1,8 +1,5 @@
 # BookStack MCP Server
 
-[![npm version](https://img.shields.io/npm/v/bookstack-mcp)](https://www.npmjs.com/package/bookstack-mcp)
-[![npm downloads](https://img.shields.io/npm/dm/bookstack-mcp)](https://www.npmjs.com/package/bookstack-mcp)
-[![CI](https://github.com/ttpears/bookstack-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/ttpears/bookstack-mcp/actions/workflows/ci.yml)
 [![Node.js](https://img.shields.io/node/v/bookstack-mcp)](https://nodejs.org)
 [![MCP](https://img.shields.io/badge/MCP-compatible-7DC9D6)](https://modelcontextprotocol.io)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
@@ -11,35 +8,35 @@
 
 A [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server that gives AI assistants full access to your [BookStack](https://www.bookstackapp.com) documentation — search, read, create, and manage content.
 
-```bash
-npx bookstack-mcp
-```
+> **Fork note:** This is an [Aleysian](https://aleysian.com) maintained fork of [ttpears/bookstack-mcp](https://github.com/ttpears/bookstack-mcp). It adds image gallery tools, content ordering (priority/reordering), and bug fixes. See [what changed](#whats-different-in-this-fork) below.
 
 ## Features
 
-- 20 read-only tools + 18 write tools for complete BookStack API coverage
-- Books, chapters, pages, shelves, attachments, and comments — full CRUD
+- 21 read-only tools + 21 write tools for complete BookStack API coverage
+- Books, chapters, pages, shelves, attachments, comments, and **image gallery** — full CRUD
+- **Content ordering** — control chapter and page sort order via priority
+- **Image upload** — upload from file path or URL without base64 data URIs transiting the model context
 - Recycle bin support — restore or permanently delete soft-deleted content
 - Type-safe input validation with Zod (auto-coerces string/number params for broad client compatibility)
 - Embedded URLs and content previews in all responses
 - Markdown export fallback for HTML-authored pages, so AI clients always get usable content
-- Token-efficient responses: compact JSON, no redundant fields, no N+1 fetches — ~30–55% smaller payloads than 3.x
+- Token-efficient responses: compact JSON, no redundant fields, no N+1 fetches
 - Write operations disabled by default for safety
 - Works with Claude Desktop, Claude Code, LibreChat, and any MCP-compatible client
 - Stdio and Streamable HTTP transports
 
 ## Quick Start
 
-### Install from npm
+### Install from GitHub
 
 ```bash
-npx bookstack-mcp
+npx github:Aleysian/bookstack-mcp
 ```
 
 ### Or clone and build
 
 ```bash
-git clone https://github.com/ttpears/bookstack-mcp.git
+git clone https://github.com/Aleysian/bookstack-mcp.git
 cd bookstack-mcp
 npm install && npm run build
 npm start
@@ -61,22 +58,14 @@ BOOKSTACK_INSECURE_SKIP_TLS_VERIFY=false        # Optional, default false
 
 ### Claude Desktop
 
-The easiest install is the prebuilt MCPB bundle attached to each [GitHub release](https://github.com/ttpears/bookstack-mcp/releases/latest):
-
-1. Download `bookstack-mcp-<version>.mcpb` from the latest release.
-2. Open Claude Desktop → **Settings → Extensions** and drag the `.mcpb` file in (or click *Install Extension*).
-3. Fill in **BookStack URL**, **API Token ID**, and **API Token Secret**. Tokens are stored in your OS keychain. Leave **Enable Write Operations** as `false` for read-only access; set to `true` to enable create/update/delete tools.
-
-#### Manual install (JSON config)
-
-If you'd rather edit the config file directly:
+#### JSON config
 
 ```json
 {
   "mcpServers": {
     "bookstack": {
       "command": "npx",
-      "args": ["-y", "bookstack-mcp"],
+      "args": ["-y", "github:Aleysian/bookstack-mcp"],
       "env": {
         "BOOKSTACK_BASE_URL": "https://your-bookstack.com",
         "BOOKSTACK_TOKEN_ID": "your-token-id",
@@ -97,7 +86,7 @@ mcpServers:
     command: npx
     args:
       - -y
-      - bookstack-mcp
+      - github:Aleysian/bookstack-mcp
     env:
       BOOKSTACK_BASE_URL: "https://your-bookstack.com"
       BOOKSTACK_TOKEN_ID: "your-token-id"
@@ -116,7 +105,7 @@ MCP_HTTP_PORT=8080 \
 BOOKSTACK_BASE_URL=https://your-bookstack.com \
 BOOKSTACK_TOKEN_ID=your-token-id \
 BOOKSTACK_TOKEN_SECRET=your-token-secret \
-npx bookstack-mcp
+npx github:Aleysian/bookstack-mcp
 ```
 
 Then configure LibreChat:
@@ -127,8 +116,6 @@ mcpServers:
     type: streamable-http
     url: http://bookstack-mcp:8080/mcp
 ```
-
-> **3.0.0 breaking change:** the deprecated HTTP+SSE transport (`GET /sse` + `POST /messages`) has been removed. Streamable HTTP at `/mcp` already speaks SSE for streaming responses, and is the only HTTP transport in current MCP clients. If you're on an older client that needs the legacy endpoints, pin to `bookstack-mcp@2.x`.
 
 #### HTTP transport environment variables
 
@@ -157,24 +144,7 @@ connector setup.
 
 ### Claude Code (CLI)
 
-The recommended path is the `ttpears/claude-plugins` marketplace, which ships this repo's plugin manifest (`.claude-plugin/plugin.json`):
-
-```
-/plugin marketplace add ttpears/claude-plugins
-/plugin install bookstack-mcp@ttpears-plugins
-```
-
-Then set the `BOOKSTACK_*` environment variables in your shell so the plugin's MCP server can authenticate:
-
-```bash
-export BOOKSTACK_BASE_URL=https://your-bookstack.com
-export BOOKSTACK_TOKEN_ID=your-token-id
-export BOOKSTACK_TOKEN_SECRET=your-token-secret
-```
-
-#### Manual install (alternative)
-
-If you'd rather not use the marketplace, register the server directly with `claude mcp add`. Repeat `--env` for each variable, put all flags **before** the server name, and use `--` to mark the start of the command Claude Code will spawn:
+Register the server directly with `claude mcp add`. Repeat `--env` for each variable, put all flags **before** the server name, and use `--` to mark the start of the command Claude Code will spawn:
 
 ```bash
 claude mcp add bookstack \
@@ -183,7 +153,7 @@ claude mcp add bookstack \
   --env BOOKSTACK_BASE_URL=https://your-bookstack.com \
   --env BOOKSTACK_TOKEN_ID=your-token-id \
   --env BOOKSTACK_TOKEN_SECRET=your-token-secret \
-  -- npx -y bookstack-mcp
+  -- npx -y github:Aleysian/bookstack-mcp
 ```
 
 Scope picks where the entry is written:
@@ -202,7 +172,7 @@ The resulting config entry looks like this (in `.mcp.json` for project scope, or
     "bookstack": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "bookstack-mcp"],
+      "args": ["-y", "github:Aleysian/bookstack-mcp"],
       "env": {
         "BOOKSTACK_BASE_URL": "https://your-bookstack.com",
         "BOOKSTACK_TOKEN_ID": "your-token-id",
@@ -226,8 +196,6 @@ Books and pages are also exposed as MCP resources, so clients that browse resour
 
 Both templates support `id` autocompletion: as you type, the server searches BookStack and returns matching IDs so you don't have to remember numeric IDs by hand.
 
-> **4.0.0 breaking changes:** tool responses were trimmed for token efficiency. Removed fields: `direct_link`, `*_friendly` date strings, `content_info`, `contextual_info`, `change_summary`, `pagination_hint`, `location`, `summary`/`tags_summary`/`book_count` on shelves, and the buggy `page_url` on attachments. Use `url`, the ISO date fields, and `download_url` instead. The `get_capabilities` tool was removed — clients should use `tools/list` (built into MCP). Responses are now compact JSON (no pretty-printing) and `get_recent_changes` no longer issues per-result fetches.
-
 ## Available Tools
 
 ### Read Operations (always available)
@@ -242,6 +210,7 @@ Both templates support `id` autocompletion: as you type, the server searches Boo
 | `get_shelves` / `get_shelf` | List or get shelf details |
 | `get_attachments` / `get_attachment` | List or get attachment details |
 | `get_comments` / `get_comment` | List or get page comments (BookStack v25.11+) |
+| `list_images` | List images in the gallery, optional page filter |
 | `find_users` | Look up BookStack users by name, email, or slug to resolve numeric user IDs for search filters |
 | `get_recycle_bin` | List items in the recycle bin |
 | `export_page` | Export page as HTML, PDF, Markdown, plaintext, or ZIP |
@@ -254,14 +223,28 @@ Both templates support `id` autocompletion: as you type, the server searches Boo
 | Tool | Description |
 |------|-------------|
 | `create_book` / `delete_book` | Create or delete a book |
-| `create_chapter` / `delete_chapter` | Create or delete a chapter |
+| `create_chapter` / `update_chapter` / `delete_chapter` | Create, update (rename/reorder/move), or delete a chapter |
 | `create_page` | Create a new page (HTML or Markdown) |
-| `update_page` | Update content, rename, or move to a different book/chapter |
+| `update_page` | Update content, rename, move, or reorder via priority |
 | `delete_page` | Delete a page (recoverable from recycle bin) |
 | `create_shelf` / `update_shelf` / `delete_shelf` | Manage shelves |
 | `create_attachment` / `update_attachment` / `delete_attachment` | Manage attachments |
 | `create_comment` / `update_comment` / `delete_comment` | Manage page comments (v25.11+) |
+| `create_image` / `delete_image` | Upload images from file path or URL; delete gallery images |
 | `restore_deleted` / `permanently_delete` | Restore or permanently destroy items in the recycle bin |
+
+## What's Different in This Fork
+
+This fork adds the following on top of [ttpears/bookstack-mcp v5.1.0](https://github.com/ttpears/bookstack-mcp):
+
+| Change | Upstream Issue |
+|--------|---------------|
+| **Image gallery tools** (`create_image`, `list_images`, `delete_image`) — upload images from file path or URL without base64 data flowing through the model context | [ttpears#11](https://github.com/ttpears/bookstack-mcp/issues/11) |
+| **Content ordering** — `update_chapter` tool + `priority` parameter on `update_page` for controlling sort order within books | [ttpears#12](https://github.com/ttpears/bookstack-mcp/issues/12) |
+| **word_count fix** — derives word count from resolved content instead of `page.text` (which is empty for WYSIWYG pages) | [ttpears#10](https://github.com/ttpears/bookstack-mcp/issues/10) |
+| **Multipart upload fix** — `create_image` uses native `fetch()` instead of axios to avoid Content-Type header collision on FormData uploads | Part of ttpears#11 |
+
+We're happy to upstream these changes if the original maintainer is interested.
 
 ## BookStack API Setup
 
@@ -288,4 +271,4 @@ npm run build        # Production build
 
 ## License
 
-MIT
+MIT — originally by [ttpears](https://github.com/ttpears/bookstack-mcp), maintained by [Aleysian](https://github.com/Aleysian).

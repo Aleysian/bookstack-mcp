@@ -26,15 +26,15 @@
     "claude",
     "librechat"
   ],
-  "author": "ttpears",
+  "author": "Aleysian (https://aleysian.com)",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ttpears/bookstack-mcp.git"
+    "url": "git+https://github.com/Aleysian/bookstack-mcp.git"
   },
-  "homepage": "https://github.com/ttpears/bookstack-mcp#readme",
+  "homepage": "https://github.com/Aleysian/bookstack-mcp#readme",
   "bugs": {
-    "url": "https://github.com/ttpears/bookstack-mcp/issues"
+    "url": "https://github.com/Aleysian/bookstack-mcp/issues"
   },
   "engines": {
     "node": ">=18"

@@ -724,14 +724,15 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
     writeTool(
       "update_page",
       {
-        description: "Update an existing page. Pass book_id (and optionally chapter_id) to move the page to a different location.",
+        description: "Update an existing page. Pass book_id (and optionally chapter_id) to move the page. Use priority to control sort order within a book or chapter (lower numbers appear earlier).",
         inputSchema: {
           id: z.coerce.number().min(1),
           name: z.string().optional().describe("Optional: New page name"),
           html: z.string().optional().describe("Optional: New HTML content"),
           markdown: z.string().optional().describe("Optional: New Markdown content"),
           book_id: z.coerce.number().min(1).optional().describe("Optional: Move page to this book"),
-          chapter_id: z.coerce.number().optional().describe("Optional: Move page into this chapter (must belong to the target book; pass 0 to move out of any chapter)")
+          chapter_id: z.coerce.number().optional().describe("Optional: Move page into this chapter (must belong to the target book; pass 0 to move out of any chapter)"),
+          priority: z.coerce.number().min(0).optional().describe("Optional: Sort order within the book/chapter (lower = earlier)")
         }
       },
       async (args) => {
@@ -740,10 +741,41 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
           html: args.html,
           markdown: args.markdown,
           book_id: args.book_id,
-          chapter_id: args.chapter_id
+          chapter_id: args.chapter_id,
+          priority: args.priority
         });
         return {
           content: [{ type: "text", text: JSON.stringify(page) }]
+        };
+      }
+    );
+
+    writeTool(
+      "update_chapter",
+      {
+        description: "Update an existing chapter. Supports renaming, reordering via priority, and moving to a different book.",
+        inputSchema: {
+          id: z.coerce.number().min(1).describe("Chapter ID to update"),
+          name: z.string().optional().describe("Optional: New chapter name"),
+          description: z.string().max(1900).optional().describe("Optional: New description (plain text, max 1900 chars)"),
+          priority: z.coerce.number().min(0).optional().describe("Optional: Sort order within the book (lower = earlier)"),
+          book_id: z.coerce.number().min(1).optional().describe("Optional: Move chapter to this book"),
+          tags: z.array(z.object({
+            name: z.string(),
+            value: z.string()
+          }).strict()).optional().describe("Optional: Tags for the chapter")
+        }
+      },
+      async (args) => {
+        const chapter = await client.updateChapter(args.id, {
+          name: args.name,
+          description: args.description,
+          priority: args.priority,
+          book_id: args.book_id,
+          tags: args.tags as any
+        });
+        return {
+          content: [{ type: "text", text: JSON.stringify(chapter) }]
         };
       }
     );

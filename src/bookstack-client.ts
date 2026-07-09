@@ -521,6 +521,20 @@ export class BookStackClient {
     return await this.enhanceChapterResponse(response.data);
   }
 
+  async updateChapter(id: number, data: {
+    name?: string;
+    description?: string;
+    priority?: number;
+    book_id?: number;
+    tags?: Tag[];
+  }): Promise<any> {
+    if (!this.enableWrite) {
+      throw new Error('Write operations are disabled. Set BOOKSTACK_ENABLE_WRITE=true to enable.');
+    }
+    const response = await this.client.put(`/chapters/${id}`, data);
+    return await this.enhanceChapterResponse(response.data);
+  }
+
   async createPage(data: {
     name: string;
     html?: string;
@@ -565,6 +579,7 @@ export class BookStackClient {
     markdown?: string;
     book_id?: number;
     chapter_id?: number;
+    priority?: number;
   }): Promise<any> {
     if (!this.enableWrite) {
       throw new Error('Write operations are disabled. Set BOOKSTACK_ENABLE_WRITE=true to enable.');
